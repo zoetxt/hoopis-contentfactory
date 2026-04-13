@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ContentFactory – Comments</title>
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- React 18 via CDN -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+
+  <!-- Babel Standalone for JSX transpilation -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    /* Sidebar width/opacity transition for smooth open/close */
+    .sidebar {
+      transition: width 0.25s ease, opacity 0.2s ease;
+    }
+
+    /* Anchor highlight color transitions */
+    .anchor-highlight {
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    /* Rotated label inside collapsed sidebar */
+    .sidebar-rotated-label {
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+      transform: rotate(180deg);
+      white-space: nowrap;
+    }
+
+    /* Remove default textarea resize handle */
+    textarea.reply-input {
+      resize: none;
+    }
+
+    /* Custom scrollbar styling for document pane */
+    .doc-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .doc-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    .doc-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body class="bg-gray-100 text-gray-900" style="margin:0; padding:0; height:100vh; overflow:hidden;">
+
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useRef, useLayoutEffect, useCallback, useEffect } = React;
+
+// ─────────────────────────────────────────────
+// HARDCODED COMMENT DATA
+// ─────────────────────────────────────────────
+const COMMENTS = [
+  {
+    id: 'c1',
+    anchorId: 'anchor-1',
+    author: 'Sarah K.',
+    initials: 'SK',
+    color: '#3b82f6',
+    time: '2h ago',
+    text: 'This opening really sets the tone well. The empathy angle is strong.',
+    replies: [
+      {
+        id: 'r1',
+        author: 'Mauricio A.',
+        initials: 'MA',
+        color: '#8b5cf6',
+        time: '1h ago',
+        text: 'Totally agree — works perfectly for this audience.'
+      }
+    ]
+  },
+  {
+    id: 'c2',
+    anchorId: 'anchor-2',
+    author: 'James T.',
+    initials: 'JT',
+    color: '#10b981',
+    time: 'Yesterday',
+    text: 'Can we tighten this paragraph? Feels a bit long for a web-based script.',
+    replies: []
+  },
+  {
+    id: 'c3',
+    anchorId: 'anchor-3',
+    author: 'Ellen R.',
+    initials: 'ER',
+    color: '#f59e0b',
+    time: '3 days ago',
+    text: 'Love the three pillars here — referrals, retention, revenue. Very memorable.',
+    replies: [
+      {
+        id: 'r3-1',
+        author: 'Sarah K.',
+        initials: 'SK',
+        color: '#3b82f6',
+        time: '2 days ago',
+        text: 'The alliteration makes it stick.'
+      },
+      {
+        id: 'r3-2',
+        author: 'Mauricio A.',
+        initials: 'MA',
+        color: '#8b5cf6',
+        time: '1 day ago',
+        text: 'Keeping this as-is for the final cut.'
+      }
+    ]
+  }
+];
+
+// ─────────────────────────────────────────────
+// AVATAR COMPONENT
+// A colored circle with white initials
+// ─────────────────────────────────────────────
+function Avatar({ initials, color, size = 32 }) {
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        minWidth: size,
+        borderRadius: '50%',
+        backgroundColor: color,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: '#fff',
+        fontSize: size <= 28 ? '10px' : '12px',
+        fontWeight: 700,
+        userSelect: 'none',
+      }}
+    >
+      {initials}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────
+// COMMENT CARD COMPONENT
+// Renders a single comment (parent or reply).
+// Active state: white bg, blue ring, reply input visible.
+// Inactive state: gray bg, dimmed, no reply input.
+// ─────────────────────────────────────────────
+function CommentCard({
+  comment,
+  isReply = false,
+  isActive,
+  onClick,
+  replyText,
+  onReplyChange,
+  onReplySubmit,
+}) {
+  return (
+    <div
+      onClick={onClick}
+      className={[
+        'rounded-lg p-3 cursor-pointer select-none',
+        isReply ? 'ml-3' : '',
+        isActive
+          ? 'bg-white ring-2 ring-blue-500 shadow-md'
+          : 'bg-gray-50 border border-gray-200 opacity-75',
+      ].join(' ')}
+      style={{ transition: 'box-shadow 0.15s ease, opacity 0.15s ease' }}
+    >
+      {/* Header row: avatar + author + time */}
+      <div className="flex items-center gap-2 mb-1">
+        <Avatar initials={comment.initials} color={comment.color} size={isReply ? 26 : 32} />
+        <div className="flex-1 min-w-0">
+          <span className="text-sm font-semibold text-gray-900 block truncate">{comment.author}</span>
+          <span className="text-xs text-gray-400">{comment.time}</span>
+        </div>
+      </div>
+
+      {/* Comment text */}
+      <p className={isReply ? 'text-sm text-gray-600' : 'text-sm text-gray-700'}>
+        {comment.text}
+      </p>
+
+      {/* Reply input — only visible on active parent cards */}
+      {isActive && !isReply && (
+        <div className="mt-2 flex gap-2 items-end" onClick={e => e.stopPropagation()}>
+          <textarea
+            className="reply-input flex-1 text-sm border border-gray-300 rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-blue-400"
+            rows={2}
+            placeholder="Reply…"
+            value={replyText || ''}
+            onChange={e => onReplyChange(e.target.value)}
+          />
+          <button
+            onClick={onReplySubmit}
+            className="text-xs bg-blue-500 hover:bg-blue-600 text-white font-semibold px-3 py-1.5 rounded-md transition-colors"
+          >
+            Send
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────
+// COMMENT THREAD COMPONENT
+// Wraps a parent CommentCard + its reply cards.
+// Positioned absolutely based on anchor alignment.
+// ─────────────────────────────────────────────
+function CommentThread({
+  comment,
+  isActive,
+  topPosition,
+  cardRef,
+  onCardClick,
+  replyText,
+  onReplyChange,
+  onReplySubmit,
+}) {
+  return (
+    <div
+      ref={cardRef}
+      style={{
+        position: 'absolute',
+        top: topPosition,
+        left: 0,
+        right: 0,
+        transition: 'top 0.25s ease',
+      }}
+      className="px-3"
+    >
+      {/* Parent comment card */}
+      <CommentCard
+        comment={comment}
+        isActive={isActive}
+        onClick={() => onCardClick(comment.id)}
+        replyText={replyText}
+        onReplyChange={onReplyChange}
+        onReplySubmit={onReplySubmit}
+      />
+
+      {/* Reply cards — indented slightly */}
+      {comment.replies.length > 0 && (
+        <div className="mt-1.5 flex flex-col gap-1.5">
+          {comment.replies.map(reply => (
+            <CommentCard
+              key={reply.id}
+              comment={reply}
+              isReply={true}
+              isActive={isActive}
+              onClick={() => onCardClick(comment.id)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────
+// ANCHOR SPAN COMPONENT
+// Highlighted inline text that links to a comment.
+// Yellow when inactive, blue when active/focused.
+// ─────────────────────────────────────────────
+function AnchorSpan({ anchorId, children, isActive, onClick, anchorRef }) {
+  return (
+    <span
+      ref={anchorRef}
+      id={anchorId}
+      onClick={() => onClick(anchorId)}
+      className={[
+        'anchor-highlight rounded-sm cursor-pointer border-b-2 px-0.5',
+        isActive
+          ? 'bg-blue-100 border-blue-500'
+          : 'bg-yellow-100 border-yellow-400 hover:bg-yellow-200',
+      ].join(' ')}
+    >
+      {children}
+    </span>
+  );
+}
+
+// ─────────────────────────────────────────────
+// DOCUMENT PANE COMPONENT
+// Renders the script content with anchor spans.
+// ─────────────────────────────────────────────
+function DocumentPane({ focusedId, anchorRefs, onAnchorClick }) {
+  // Helper: is a given anchorId currently active?
+  const isAnchorActive = (anchorId) => {
+    const comment = COMMENTS.find(c => c.anchorId === anchorId);
+    return comment ? comment.id === focusedId : false;
+  };
+
+  return (
+    <div className="doc-scroll flex-1 overflow-y-auto bg-white px-0 py-0">
+      {/* Page-like document container */}
+      <div className="max-w-2xl mx-auto py-16 px-12">
+
+        {/* Document Title */}
+        <div className="mb-8 pb-6 border-b border-gray-200">
+          <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 mb-2">Script</p>
+          <h1 className="text-3xl font-bold text-gray-900 leading-snug">
+            Ellen Rogin — Financial Planning Script
+          </h1>
+          <p className="mt-2 text-sm text-gray-500">Draft v4 · Last edited Apr 10, 2026</p>
+        </div>
+
+        {/* ── PARAGRAPH 1 ── */}
+        <section className="mb-8">
+          <h2 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">Opening</h2>
+          <p className="text-base leading-8 text-gray-800">
+            If you've been in this industry for more than a decade, you already know that genuine
+            client relationships are your most valuable asset — not your portfolio performance, not
+            your fee structure, but the real human connection you build over years of trust. That
+            foundation is what{' '}
+            <AnchorSpan
+              anchorId="anchor-1"
+              isActive={isAnchorActive('anchor-1')}
+              onClick={onAnchorClick}
+              anchorRef={anchorRefs['anchor-1']}
+            >
+              truly future-proofs your business
+            </AnchorSpan>
+            {' '}in a way that no market trend ever could. Clients who trust you don't leave when
+            volatility spikes — they call you.
+          </p>
+        </section>
+
+        {/* ── PARAGRAPH 2 ── */}
+        <section className="mb-8">
+          <h2 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">The Challenge</h2>
+          <p className="text-base leading-8 text-gray-800">
+            <AnchorSpan
+              anchorId="anchor-2"
+              isActive={isAnchorActive('anchor-2')}
+              onClick={onAnchorClick}
+              anchorRef={anchorRefs['anchor-2']}
+            >
+              Let's face it, clients have access to all the information they could ever want online.
+            </AnchorSpan>
+            {' '}They can read market commentary, watch Fed analysis on YouTube, and run their own
+            Monte Carlo simulations with free software. So what do they actually need from you? They
+            need interpretation. They need context. They need someone who understands that their
+            financial life is inseparable from their actual life — their fears, their goals, their
+            family dynamics.
+          </p>
+        </section>
+
+        {/* ── PARAGRAPH 3 ── */}
+        <section className="mb-8">
+          <h2 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">The Opportunity</h2>
+          <p className="text-base leading-8 text-gray-800">
+            When you make that shift — from information provider to trusted guide — something
+            remarkable happens in your practice. You stop chasing clients and start attracting them.
+            You stop justifying your fees and start demonstrating your value every single time you
+            pick up the phone. And most importantly,{' '}
+            <AnchorSpan
+              anchorId="anchor-3"
+              isActive={isAnchorActive('anchor-3')}
+              onClick={onAnchorClick}
+              anchorRef={anchorRefs['anchor-3']}
+            >
+              three things happen. Referrals. Retention. Revenue.
+            </AnchorSpan>
+            {' '}Not as a strategy you manufacture, but as a natural byproduct of doing the work
+            the right way.
+          </p>
+        </section>
+
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────
+// COMMENT SIDEBAR COMPONENT
+// Fixed-width panel with collapsible behavior.
+// Cards are absolutely positioned to align with anchors.
+// ─────────────────────────────────────────────
+function CommentSidebar({
+  open,
+  onToggle,
+  focusedId,
+  cardRefs,
+  anchorTops,
+  onCardClick,
+  replyText,
+  onReplyChange,
+  onReplySubmit,
+  docScrollHeight,
+}) {
+  // Compute clamped positions so cards never overlap
+  // Minimum spacing between card starts = estimated card height + 12px gap
+  const CARD_HEIGHT_ESTIMATE = 120; // px – rough estimate per thread
+  const MIN_SPACING = CARD_HEIGHT_ESTIMATE + 12;
+
+  const positions = {};
+  let prevBottom = 0; // tracks the bottom of the last placed card
+
+  COMMENTS.forEach(comment => {
+    const rawTop = anchorTops[comment.anchorId] ?? 0;
+    const clampedTop = Math.max(rawTop, prevBottom);
+    positions[comment.id] = clampedTop;
+    prevBottom = clampedTop + MIN_SPACING;
+  });
+
+  // Height of the inner scrollable area — matches the doc scroll height
+  const containerHeight = Math.max(docScrollHeight, prevBottom + 60);
+
+  return (
+    <div
+      className="sidebar relative flex-shrink-0 bg-gray-50 border-l border-gray-200 flex flex-col overflow-hidden"
+      style={{
+        width: open ? '300px' : '40px',
+        opacity: 1,
+        minHeight: '100%',
+      }}
+    >
+      {/* ── COLLAPSED STATE: thin bar with rotated label ── */}
+      {!open && (
+        <div
+          className="flex flex-col items-center justify-start pt-6 gap-3 h-full cursor-pointer"
+          onClick={onToggle}
+          title="Open comments"
+        >
+          {/* Chevron icon pointing left (to open) */}
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            className="text-gray-400 hover:text-gray-700 transition-colors"
+            width="18" height="18" viewBox="0 0 24 24"
+            fill="none" stroke="currentColor" strokeWidth="2"
+            strokeLinecap="round" strokeLinejoin="round"
+          >
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+          <span
+            className="sidebar-rotated-label text-xs font-semibold text-gray-400 mt-2 select-none"
+            style={{ letterSpacing: '0.05em' }}
+          >
+            Comments ({COMMENTS.length})
+          </span>
+        </div>
+      )}
+
+      {/* ── OPEN STATE ── */}
+      {open && (
+        <>
+          {/* Sidebar header */}
+          <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-white sticky top-0 z-10 flex-shrink-0">
+            <div className="flex items-center gap-2">
+              {/* Comment bubble icon */}
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                fill="none" stroke="#6b7280" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+              </svg>
+              <span className="text-sm font-semibold text-gray-700">
+                Comments
+                <span className="ml-1.5 text-xs font-medium text-white bg-blue-500 rounded-full px-1.5 py-0.5">
+                  {COMMENTS.length}
+                </span>
+              </span>
+            </div>
+
+            {/* Collapse toggle button */}
+            <button
+              onClick={onToggle}
+              className="text-gray-400 hover:text-gray-700 transition-colors p-1 rounded hover:bg-gray-100"
+              title="Collapse sidebar"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" strokeWidth="2"
+                strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </button>
+          </div>
+
+          {/* Scrollable card area — matches document scroll */}
+          <div className="flex-1 overflow-y-auto doc-scroll py-4">
+            <div
+              className="relative"
+              style={{ height: containerHeight }}
+            >
+              {COMMENTS.map(comment => (
+                <CommentThread
+                  key={comment.id}
+                  comment={comment}
+                  isActive={comment.id === focusedId}
+                  topPosition={positions[comment.id]}
+                  cardRef={cardRefs[comment.id]}
+                  onCardClick={onCardClick}
+                  replyText={replyText[comment.id] || ''}
+                  onReplyChange={val => onReplyChange(comment.id, val)}
+                  onReplySubmit={() => onReplySubmit(comment.id)}
+                />
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────
+// NAVBAR COMPONENT
+// ContentFactory-style top navigation bar
+// ─────────────────────────────────────────────
+function Navbar({ sidebarOpen, onToggleSidebar }) {
+  return (
+    <nav
+      className="flex items-center justify-between px-6 py-0 flex-shrink-0 shadow-sm z-20"
+      style={{
+        backgroundColor: '#111827',
+        height: '52px',
+        minHeight: '52px',
+      }}
+    >
+      {/* Left: Wordmark + breadcrumb */}
+      <div className="flex items-center gap-3">
+        {/* Wordmark */}
+        <div className="flex items-center gap-1.5">
+          {/* Small icon/logo mark */}
+          <div
+            className="rounded"
+            style={{
+              width: 22,
+              height: 22,
+              background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24"
+              fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+            </svg>
+          </div>
+          <span className="text-white font-bold text-sm tracking-tight">ContentFactory</span>
+        </div>
+
+        {/* Divider */}
+        <span className="text-gray-600 text-sm select-none">›</span>
+
+        {/* Breadcrumb */}
+        <nav className="flex items-center gap-1.5 text-sm" aria-label="Breadcrumb">
+          <span className="text-gray-400 hover:text-gray-200 cursor-pointer transition-colors">Library</span>
+          <span className="text-gray-600">›</span>
+          <span className="text-gray-400 hover:text-gray-200 cursor-pointer transition-colors">Ellen Rogin</span>
+          <span className="text-gray-600">›</span>
+          <span className="text-gray-200 font-medium">Script</span>
+        </nav>
+      </div>
+
+      {/* Right: Comments toggle button */}
+      <button
+        onClick={onToggleSidebar}
+        className={[
+          'flex items-center gap-2 text-sm font-medium px-3 py-1.5 rounded-md transition-all',
+          sidebarOpen
+            ? 'bg-blue-600 text-white hover:bg-blue-700'
+            : 'bg-gray-700 text-gray-200 hover:bg-gray-600',
+        ].join(' ')}
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"
+          fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+        </svg>
+        Comments
+        <span
+          className={[
+            'text-xs font-bold rounded-full px-1.5 py-0.5 leading-none',
+            sidebarOpen ? 'bg-blue-400 text-white' : 'bg-gray-500 text-gray-200',
+          ].join(' ')}
+        >
+          {COMMENTS.length}
+        </span>
+      </button>
+    </nav>
+  );
+}
+
+// ─────────────────────────────────────────────
+// ROOT APP COMPONENT
+// ─────────────────────────────────────────────
+function App() {
+  // ── State ──
+  const [focusedId, setFocusedId] = useState(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [replyText, setReplyText] = useState({});
+  const [anchorTops, setAnchorTops] = useState({});
+  const [docScrollHeight, setDocScrollHeight] = useState(800);
+
+  // ── Refs ──
+  // One ref per anchor span (keyed by anchorId)
+  const anchorRefs = useRef(
+    COMMENTS.reduce((acc, c) => ({ ...acc, [c.anchorId]: React.createRef() }), {})
+  ).current;
+
+  // One ref per comment card (keyed by commentId)
+  const cardRefs = useRef(
+    COMMENTS.reduce((acc, c) => ({ ...acc, [c.id]: React.createRef() }), {})
+  ).current;
+
+  // Ref for the document pane scroll container
+  const docPaneRef = useRef(null);
+
+  // ── Measure anchor vertical positions ──
+  // useLayoutEffect runs after DOM paint, giving us accurate offsetTop values
+  useLayoutEffect(() => {
+    function measureAnchors() {
+      if (!docPaneRef.current) return;
+
+      const paneRect = docPaneRef.current.getBoundingClientRect();
+      const scrollTop = docPaneRef.current.scrollTop;
+      const newTops = {};
+
+      COMMENTS.forEach(comment => {
+        const el = anchorRefs[comment.anchorId]?.current;
+        if (el) {
+          const elRect = el.getBoundingClientRect();
+          // Position relative to document pane top, accounting for scroll
+          newTops[comment.anchorId] = elRect.top - paneRect.top + scrollTop;
+        }
+      });
+
+      setAnchorTops(newTops);
+      setDocScrollHeight(docPaneRef.current.scrollHeight);
+    }
+
+    // Measure initially and on resize
+    measureAnchors();
+    window.addEventListener('resize', measureAnchors);
+
+    // Also re-measure on scroll (anchors move relative to viewport when scrolled)
+    const pane = docPaneRef.current;
+    if (pane) {
+      pane.addEventListener('scroll', measureAnchors);
+    }
+
+    return () => {
+      window.removeEventListener('resize', measureAnchors);
+      if (pane) pane.removeEventListener('scroll', measureAnchors);
+    };
+  }, []);
+
+  // ── Interaction: anchor span clicked → focus comment card ──
+  const handleAnchorClick = useCallback((anchorId) => {
+    const comment = COMMENTS.find(c => c.anchorId === anchorId);
+    if (!comment) return;
+
+    setFocusedId(comment.id);
+
+    // Open sidebar if it was collapsed
+    setSidebarOpen(true);
+
+    // Scroll the matching comment card into view (after sidebar opens)
+    setTimeout(() => {
+      cardRefs[comment.id]?.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    }, 50);
+  }, [cardRefs]);
+
+  // ── Interaction: comment card clicked → focus and scroll to anchor ──
+  const handleCardClick = useCallback((commentId) => {
+    const comment = COMMENTS.find(c => c.id === commentId);
+    if (!comment) return;
+
+    setFocusedId(commentId);
+
+    // Scroll the matching anchor span into view in the document
+    anchorRefs[comment.anchorId]?.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    });
+  }, [anchorRefs]);
+
+  // ── Reply text management ──
+  const handleReplyChange = useCallback((commentId, val) => {
+    setReplyText(prev => ({ ...prev, [commentId]: val }));
+  }, []);
+
+  const handleReplySubmit = useCallback((commentId) => {
+    const text = replyText[commentId];
+    if (!text || !text.trim()) return;
+    // In a real app this would POST to the server; here we just clear the field
+    setReplyText(prev => ({ ...prev, [commentId]: '' }));
+    console.log(`Reply to ${commentId}:`, text.trim());
+  }, [replyText]);
+
+  // ── Sidebar toggle ──
+  const handleSidebarToggle = useCallback(() => {
+    setSidebarOpen(prev => !prev);
+  }, []);
+
+  // ── Click outside document/sidebar → clear focus ──
+  useEffect(() => {
+    function handleOutsideClick(e) {
+      // If click is not on an anchor or card, clear focus
+      const isAnchor = e.target.closest('[id^="anchor-"]');
+      const isCard = e.target.closest('[data-comment-card]');
+      const isSidebar = e.target.closest('.sidebar');
+      if (!isAnchor && !isCard && !isSidebar) {
+        // Only clear if clicking document background
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  return (
+    <div
+      className="flex flex-col"
+      style={{ height: '100vh', overflow: 'hidden' }}
+    >
+      {/* ── Top Navigation Bar ── */}
+      <Navbar sidebarOpen={sidebarOpen} onToggleSidebar={handleSidebarToggle} />
+
+      {/* ── Main Content Area ── */}
+      <div className="flex flex-1 overflow-hidden">
+
+        {/* ── Document Pane ── */}
+        <div ref={docPaneRef} className="doc-scroll flex-1 overflow-y-auto bg-white">
+          <DocumentPane
+            focusedId={focusedId}
+            anchorRefs={anchorRefs}
+            onAnchorClick={handleAnchorClick}
+          />
+        </div>
+
+        {/* ── Comment Sidebar ── */}
+        <CommentSidebar
+          open={sidebarOpen}
+          onToggle={handleSidebarToggle}
+          focusedId={focusedId}
+          cardRefs={cardRefs}
+          anchorTops={anchorTops}
+          onCardClick={handleCardClick}
+          replyText={replyText}
+          onReplyChange={handleReplyChange}
+          onReplySubmit={handleReplySubmit}
+          docScrollHeight={docScrollHeight}
+        />
+
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────
+// MOUNT
+// ─────────────────────────────────────────────
+const rootEl = document.getElementById('root');
+ReactDOM.createRoot(rootEl).render(<App />);
+</script>
+</body>
+</html>
